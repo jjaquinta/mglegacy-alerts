@@ -19,12 +19,18 @@ internal sealed class TrayAppContext : ApplicationContext
     private readonly SynchronizationContext _uiSync;
     private LauncherWindow? _launcherWindow;
 
+    // The UI thread's context, taken once the menu (a Control) exists, so
+    // the launcher window (WPF, needs the STA thread) can be opened from
+    // the show signal's thread-pool callback.
+    private SynchronizationContext? _ui;
+    private RegisteredWaitHandle? _showWait;
+
     // Tracks the intent of the most recent balloon so a click can be
     // routed to the right action. Reset to None after each click.
     private enum BalloonKind { None, Update, Info }
     private BalloonKind _lastBalloonKind = BalloonKind.None;
 
-    public TrayAppContext(Settings settings)
+    public TrayAppContext(Settings settings, bool showWindow, EventWaitHandle showSignal)
     {
         UpdateLog.Line("STARTUP", "TrayAppContext ctor: enter");
         _settings = settings;
@@ -73,6 +79,13 @@ internal sealed class TrayAppContext : ApplicationContext
                 _uiSync.Post(_ => ShowUpdateAvailableBalloon(), null);
             }
         });
+        // A second start of the exe asks us to show the launcher (#415);
+        // a normal start shows it at once, a sign-in start (--tray) doesn't.
+        _ui = SynchronizationContext.Current ?? _uiSync;
+        _showWait = ThreadPool.RegisterWaitForSingleObject(showSignal,
+            (_, _) => _ui.Post(_ => ShowLauncher(), null), null, Timeout.Infinite, executeOnlyOnce: false);
+        if (showWindow)
+            _ui.Post(_ => ShowLauncher(), null);
         UpdateLog.Line("STARTUP", "TrayAppContext ctor: exit");
     }
 
@@ -277,6 +290,7 @@ internal sealed class TrayAppContext : ApplicationContext
 
     protected override void ExitThreadCore()
     {
+        _showWait?.Unregister(null);
         _icon.Visible = false;
         _worker.Stop();
         _launcherWindow?.Close();

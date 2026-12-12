@@ -10,6 +10,9 @@
 //      briefly hold the mutex when the new one starts.
 //   4. Initialize WinForms + WPF and run the tray context.
 //
+// --uninstall (from Settings > Apps) removes the launcher and its games
+// instead; see ShellIntegration.
+//
 // Startup progression and all unhandled exceptions are logged to
 // %APPDATA%\MartianGamesAlerts\update-check.log so silent process deaths
 // are diagnosable after the fact.
@@ -34,6 +37,15 @@ internal static class Program
             var settings = Settings.LoadOrCreate();
             UpdateLog.Line("STARTUP", "Settings loaded");
 
+            // Settings > Apps > Uninstall runs us with --uninstall.
+            if (ShellIntegration.IsUninstallRequest())
+            {
+                UpdateLog.Line("STARTUP", "--uninstall");
+                ApplicationConfiguration.Initialize();
+                ShellIntegration.Uninstall(settings);
+                return;
+            }
+
             if (!SelfUpdater.IsRunningFromExpectedLocation() && !SelfUpdater.IsDevBuild())
             {
                 UpdateLog.Line("STARTUP", "Not at expected location; attempting bootstrap");
@@ -54,17 +66,38 @@ internal static class Program
                 }
             }
 
+            // Start menu shortcut and Settings > Apps entry (#415), kept
+            // pointing at the installed exe.
+            if (SelfUpdater.IsRunningFromExpectedLocation())
+                ShellIntegration.EnsureRegistered();
+
             using var singleInstance = new Mutex(
                 initiallyOwned: false,
                 name: "Global\\MartianGamesAlerts.SingleInstance");
+            // A second start (the Start menu shortcut, the exe) asks the
+            // running copy to open its launcher window, then goes away.
+            using var showSignal = new EventWaitHandle(
+                false, EventResetMode.AutoReset, "Local\\MartianGamesAlerts.ShowLauncher");
             UpdateLog.Line("STARTUP", "Mutex created; waiting");
 
-            if (!singleInstance.WaitOne(TimeSpan.FromSeconds(5), exitContext: false))
+            if (!TryAcquire(singleInstance, TimeSpan.Zero))
             {
-                UpdateLog.Line("STARTUP", "Mutex WaitOne timed out (another instance is running?); exiting.");
-                return;
+                showSignal.Set();
+                UpdateLog.Line("STARTUP", "Another instance holds the mutex; asked it to show the launcher");
+                // The wait still matters during self-update: the outgoing
+                // instance may briefly hold the mutex.
+                if (!TryAcquire(singleInstance, TimeSpan.FromSeconds(5)))
+                {
+                    UpdateLog.Line("STARTUP", "Mutex WaitOne timed out (another instance is running); exiting.");
+                    return;
+                }
             }
             UpdateLog.Line("STARTUP", "Mutex acquired");
+
+            // Started at sign-in (the Run key passes --tray): stay in the
+            // tray. Any other start opens the launcher window.
+            var showWindow = !Environment.GetCommandLineArgs().Skip(1)
+                .Any(a => string.Equals(a, "--tray", StringComparison.OrdinalIgnoreCase));
 
             try
             {
@@ -77,7 +110,7 @@ internal static class Program
                 };
                 UpdateLog.Line("STARTUP", "WPF Application constructed");
 
-                using var ctx = new TrayAppContext(settings);
+                using var ctx = new TrayAppContext(settings, showWindow, showSignal);
                 UpdateLog.Line("STARTUP", "TrayAppContext constructed; entering Application.Run");
 
                 Application.Run(ctx);
@@ -92,6 +125,19 @@ internal static class Program
         {
             UpdateLog.Line("STARTUP", $"Uncaught in Main: {ex.GetType().FullName}: {ex.Message}\n{ex.StackTrace}");
             throw;
+        }
+    }
+
+    // A mutex left by a crashed instance counts as acquired.
+    private static bool TryAcquire(Mutex mutex, TimeSpan wait)
+    {
+        try
+        {
+            return mutex.WaitOne(wait, exitContext: false);
+        }
+        catch (AbandonedMutexException)
+        {
+            return true;
         }
     }
 

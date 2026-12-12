@@ -195,8 +195,11 @@ public partial class LauncherWindow : Window
             }
             else
             {
+                // Playing an out-of-date build is what gets players into
+                // version mix-ups, so the only way to play it is to update
+                // first: the button updates and then starts the game.
                 tile.StatusText = "Update available";
-                tile.ActionText = "Update";
+                tile.ActionText = "Update & Play";
                 tile.Action     = TileAction.Update;
             }
         }
@@ -220,8 +223,10 @@ public partial class LauncherWindow : Window
         switch (tile.Action)
         {
             case TileAction.Install:
+                _ = InstallTileAsync(tile, playAfter: false);
+                break;
             case TileAction.Update:
-                _ = InstallTileAsync(tile);
+                _ = InstallTileAsync(tile, playAfter: true);
                 break;
             case TileAction.Play:
                 LaunchGame(tile);
@@ -232,7 +237,7 @@ public partial class LauncherWindow : Window
         }
     }
 
-    private async Task InstallTileAsync(LauncherTile tile)
+    private async Task InstallTileAsync(LauncherTile tile, bool playAfter)
     {
         if (_manifest == null ||
             !_manifest.Products.TryGetValue(tile.ManifestId, out var product))
@@ -277,6 +282,8 @@ public partial class LauncherWindow : Window
         {
             await _installer.InstallAsync(tile.ManifestId, product, progress, cts.Token);
             ApplyInstallState(tile, product);
+            if (playAfter && tile.Action == TileAction.Play)
+                LaunchGame(tile);
         }
         catch (OperationCanceledException)
         {

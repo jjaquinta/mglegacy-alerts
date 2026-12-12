@@ -29,6 +29,12 @@ internal sealed class Settings
 
     public List<GameWatch> Games { get; set; } = new();
 
+    // Bumped when the default game list changes; MigrateGames brings older
+    // settings files up to date. 0 = written before this field existed.
+    public int GamesVersion { get; set; }
+
+    private const int CurrentGamesVersion = 2;
+
     [JsonIgnore]
     private static readonly JsonSerializerOptions JsonOpts = new()
     {
@@ -66,6 +72,8 @@ internal sealed class Settings
                     // Backfill ManifestId for existing users whose settings
                     // file was written before we added the field.
                     MigrateManifestIds(loaded.Games);
+                    if (MigrateGames(loaded))
+                        loaded.Save();
                     return loaded;
                 }
             }
@@ -109,14 +117,36 @@ internal sealed class Settings
         }
     }
 
+    // Games version 2 (2026-12): TankOff 2 and Air Wars 3 are distributed by
+    // other means, so they leave the launcher; Tank Off Retro (the Tank Off
+    // Classic beta channel, its milestone builds) joins it. Returns true if
+    // anything changed.
+    private static readonly string[] RetiredGames = { "AirWars3", "TankOff2", "TankOff 2" };
+
+    private static bool MigrateGames(Settings s)
+    {
+        if (s.GamesVersion >= CurrentGamesVersion) return false;
+        s.Games.RemoveAll(g =>
+            RetiredGames.Contains(g.CanonicalName, StringComparer.OrdinalIgnoreCase) ||
+            RetiredGames.Contains(g.ManifestId ?? "", StringComparer.OrdinalIgnoreCase));
+        foreach (var d in CreateDefault().Games)
+        {
+            if (!s.Games.Any(g => string.Equals(g.ManifestId, d.ManifestId, StringComparison.OrdinalIgnoreCase)))
+                s.Games.Add(d);
+        }
+        s.GamesVersion = CurrentGamesVersion;
+        return true;
+    }
+
     private static Settings CreateDefault() => new()
     {
+        GamesVersion = CurrentGamesVersion,
         Games = new List<GameWatch>
         {
             new() { CanonicalName = "MotorWars2",      DisplayName = "Motor Wars 2",     Enabled = true, ManifestId = "MotorWars2" },
-            new() { CanonicalName = "AirWars3",        DisplayName = "Air Wars 3",       Enabled = true, ManifestId = "AirWars3" },
             new() { CanonicalName = "AirWars2",        DisplayName = "Air Wars 2",       Enabled = true, ManifestId = "AirWars2" },
             new() { CanonicalName = "TankOff Classic", DisplayName = "Tank Off Classic", Enabled = true, ManifestId = "TankOff-Classic" },
+            new() { CanonicalName = "TankOff Retro",   DisplayName = "Tank Off Retro (beta)", Enabled = true, ManifestId = "TankOff-Classic-Beta" },
         },
     };
 }

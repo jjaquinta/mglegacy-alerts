@@ -40,7 +40,9 @@ internal static class StartupRegistration
                 var exePath = Environment.ProcessPath ?? Application.ExecutablePath;
                 // Quote the path in case it contains spaces (it usually
                 // will, somewhere in the user profile).
-                key.SetValue(ValueName, $"\"{exePath}\"", RegistryValueKind.String);
+                // --tray: at sign-in, start in the tray without opening the
+                // launcher window (any other start opens it).
+                key.SetValue(ValueName, $"\"{exePath}\" --tray", RegistryValueKind.String);
             }
             else
             {
