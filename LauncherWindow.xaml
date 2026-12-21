@@ -30,7 +30,7 @@
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                            <Border Width="210" Height="180" Margin="0,0,10,10"
+                            <Border Width="210" Height="212" Margin="0,0,10,10"
                                     Background="#F7F7F8"
                                     BorderBrush="#DDD"
                                     BorderThickness="1"
@@ -39,6 +39,7 @@
                                     <Grid.RowDefinitions>
                                         <RowDefinition Height="Auto"/>
                                         <RowDefinition Height="*"/>
+                                        <RowDefinition Height="Auto"/>
                                         <RowDefinition Height="Auto"/>
                                     </Grid.RowDefinitions>
 
@@ -71,6 +72,14 @@
                                             IsEnabled="{Binding ActionEnabled}"
                                             Click="OnTileAction"
                                             Padding="0,6"/>
+
+                                    <Button Grid.Row="3"
+                                            Content="Play on web"
+                                            ToolTip="{Binding WebUrl}"
+                                            Visibility="{Binding WebVisibility}"
+                                            Click="OnPlayWeb"
+                                            Margin="0,6,0,0"
+                                            Padding="0,4"/>
                                 </Grid>
                             </Border>
                         </DataTemplate>

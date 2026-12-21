@@ -26,6 +26,14 @@ public partial class LauncherWindow : Window
     private Manifest?             _manifest;
     private readonly List<LauncherTile> _tiles = new();
 
+    // Games that can also be played in a browser, by ManifestId: their tile
+    // gets a "Play on web" button that opens the page in the default browser.
+    private static readonly Dictionary<string, string> WebUrls = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["TankOff-Classic"]      = "https://martiangames.com/gamez/TankOff/",
+        ["TankOff-Classic-Beta"] = "https://martiangames.com/gamez/TankOff/beta/",
+    };
+
     internal LauncherWindow(Settings settings)
     {
         _settings  = settings;
@@ -76,6 +84,7 @@ public partial class LauncherWindow : Window
                 ManifestId  = g.ManifestId,
                 SizeText    = FormatBytes(product.SizeBytes),
                 UpdatedText = $"Updated {product.UpdatedAt:yyyy-MM-dd}",
+                WebUrl      = WebUrls.TryGetValue(g.ManifestId, out var web) ? web : "",
             };
             ApplyInstallState(tile, product);
             _tiles.Add(tile);
@@ -341,6 +350,22 @@ public partial class LauncherWindow : Window
         }
     }
 
+    private void OnPlayWeb(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button button) return;
+        if (button.DataContext is not LauncherTile tile) return;
+        if (string.IsNullOrEmpty(tile.WebUrl)) return;
+        try
+        {
+            Process.Start(new ProcessStartInfo { FileName = tile.WebUrl, UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, ex.Message, "Could not open the browser",
+                MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
     private void OnRefresh(object sender, RoutedEventArgs e) => _ = LoadAsync();
 
     protected override void OnClosed(EventArgs e)
@@ -373,6 +398,8 @@ public sealed class LauncherTile : INotifyPropertyChanged
     public string ManifestId  { get; set; } = "";
     public string SizeText    { get; set; } = "";
     public string UpdatedText { get; set; } = "";
+    public string WebUrl      { get; set; } = "";
+    public Visibility WebVisibility => string.IsNullOrEmpty(WebUrl) ? Visibility.Collapsed : Visibility.Visible;
 
     private string _statusText = "";
     public string StatusText
