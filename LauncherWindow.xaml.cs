@@ -69,6 +69,22 @@ public partial class LauncherWindow : Window
         }
     }
 
+    // Fetches the feed again for a window that was already open, leaving the
+    // tiles (one may be installing) alone.
+    internal async Task RefreshNewsAsync()
+    {
+        try
+        {
+            using var client = new ManifestClient(_settings.ManifestUrl);
+            var manifest = await client.FetchAsync();
+            if (manifest != null) RenderNews(manifest);
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = $"Fetch failed: {ex.Message}";
+        }
+    }
+
     private void RenderTiles(Manifest manifest)
     {
         _tiles.Clear();
@@ -93,86 +109,28 @@ public partial class LauncherWindow : Window
         GamesEmpty.Visibility = _tiles.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    // Renders upcoming events. Rules:
-    //   - Parse posted_at as UTC ("yyyy-MM-dd HH:mm:ss").
-    //   - Skip anything in the past.
-    //   - Skip anything whose Game (a ManifestId) doesn't correspond to
-    //     an Enabled game in Settings. Events with no Game field are
-    //     treated as global and always shown.
-    //   - Sort soonest-first.
-    //   - Match Game case-insensitively (the manifest may have typos).
+    // Renders the News column: published items about the games enabled in
+    // Settings, or about no game in particular, newest first (NewsFeed).
     private void RenderNews(Manifest manifest)
     {
-        var visibleGameIds = _settings.Games
+        var gameIds = _settings.Games
             .Where(g => g.Enabled && !string.IsNullOrEmpty(g.ManifestId))
-            .Select(g => g.ManifestId!)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-
+            .Select(g => g.ManifestId!);
         var nowUtc = DateTime.UtcNow;
 
-        var visible = manifest.News
-            .Select(n => (Item: n, Utc: TryParseUtc(n.PostedAt)))
-            .Where(x => x.Utc.HasValue && x.Utc.Value >= nowUtc)
-            .Where(x => string.IsNullOrEmpty(x.Item.Game)
-                        || visibleGameIds.Contains(x.Item.Game))
-            .OrderBy(x => x.Utc)
-            .Select(x => new EventVm
+        var visible = NewsFeed.Published(manifest, gameIds, nowUtc)
+            .Take(NewsFeed.MaxShown)
+            .Select(x => new NewsVm
             {
                 Title    = x.Item.Title,
                 Body     = x.Item.Body,
-                When     = FormatWhen(x.Utc!.Value),
+                When     = NewsFeed.FormatWhen(x.Utc, nowUtc),
                 GameName = DisplayNameFor(x.Item.Game),
             })
             .ToList();
 
-        if (visible.Count == 0)
-        {
-            NewsList.ItemsSource = null;
-            NewsEmpty.Visibility = Visibility.Visible;
-        }
-        else
-        {
-            NewsList.ItemsSource = visible;
-            NewsEmpty.Visibility = Visibility.Collapsed;
-        }
-    }
-
-    private static readonly string[] EventTimeFormats =
-    {
-        "yyyy-MM-dd HH:mm:ss",
-        "yyyy-MM-dd HH:mm:ss.fff",
-        "yyyy-MM-ddTHH:mm:ss",
-        "yyyy-MM-ddTHH:mm:ssZ",
-    };
-
-    private static DateTime? TryParseUtc(string s)
-    {
-        if (string.IsNullOrWhiteSpace(s)) return null;
-        return System.DateTime.TryParseExact(
-                   s.Trim(),
-                   EventTimeFormats,
-                   System.Globalization.CultureInfo.InvariantCulture,
-                   System.Globalization.DateTimeStyles.AssumeUniversal
-                   | System.Globalization.DateTimeStyles.AdjustToUniversal,
-                   out var dt)
-            ? dt
-            : null;
-    }
-
-    private static string FormatWhen(DateTime utc)
-    {
-        var local    = utc.ToLocalTime();
-        var relative = FormatRelative(utc - DateTime.UtcNow);
-        return $"{local:ddd MMM d} · {local:h:mm tt} — {relative}";
-    }
-
-    private static string FormatRelative(TimeSpan until)
-    {
-        if (until.TotalSeconds < 60)    return "starting now";
-        if (until.TotalMinutes < 60)    return $"in {(int)until.TotalMinutes} min";
-        if (until.TotalHours   < 24)    return $"in {(int)Math.Round(until.TotalHours)} hr";
-        if (until.TotalDays    < 7)     return $"in {(int)until.TotalDays} days";
-        return $"in {(int)(until.TotalDays / 7)} weeks";
+        NewsList.ItemsSource = visible;
+        NewsEmpty.Visibility = visible.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private string DisplayNameFor(string? manifestId)
@@ -453,11 +411,11 @@ public enum TileAction
     Disabled,
 }
 
-// View model for one upcoming event in the news panel.
-public sealed class EventVm
+// View model for one item in the News column.
+public sealed class NewsVm
 {
     public string Title    { get; init; } = "";
     public string Body     { get; init; } = "";
-    public string When     { get; init; } = "";  // "Fri Jul 10 · 6:11 AM — in 2 hr"
+    public string When     { get; init; } = "";  // "Fri Dec 25 · 5:20 PM — 3 hr ago"
     public string GameName { get; init; } = "";  // display name; may be empty
 }

@@ -103,7 +103,7 @@
                     <RowDefinition Height="*"/>
                 </Grid.RowDefinitions>
 
-                <TextBlock Grid.Row="0" Text="Upcoming events"
+                <TextBlock Grid.Row="0" Text="News"
                            FontSize="14" FontWeight="Bold"
                            Margin="0,0,0,10"/>
 
@@ -128,7 +128,7 @@
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
                         <TextBlock x:Name="NewsEmpty"
-                                   Text="No upcoming events."
+                                   Text="No news yet."
                                    Foreground="#888" FontStyle="Italic"
                                    Visibility="Collapsed"/>
                     </StackPanel>

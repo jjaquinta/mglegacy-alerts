@@ -29,6 +29,10 @@ internal sealed class Settings
 
     public List<GameWatch> Games { get; set; } = new();
 
+    // The posted_at of the newest news item the tray has dealt with, so each
+    // is announced once. Null until the first check, which announces nothing.
+    public DateTime? LastNewsUtc { get; set; }
+
     // Bumped when the default game list changes; MigrateGames brings older
     // settings files up to date. 0 = written before this field existed.
     public int GamesVersion { get; set; }
@@ -89,14 +93,20 @@ internal sealed class Settings
         return fresh;
     }
 
+    // Called from the poll and news tasks as well as the UI.
+    private static readonly object SaveLock = new();
+
     public void Save()
     {
-        var path = GetPath();
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var json = JsonSerializer.Serialize(this, JsonOpts);
-        var tmp = path + ".tmp";
-        File.WriteAllText(tmp, json);
-        File.Move(tmp, path, overwrite: true);
+        lock (SaveLock)
+        {
+            var path = GetPath();
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            var json = JsonSerializer.Serialize(this, JsonOpts);
+            var tmp = path + ".tmp";
+            File.WriteAllText(tmp, json);
+            File.Move(tmp, path, overwrite: true);
+        }
     }
 
     // Fills in ManifestId on any game where CanonicalName matches a known

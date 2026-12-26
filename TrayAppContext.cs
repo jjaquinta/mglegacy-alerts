@@ -16,6 +16,7 @@ internal sealed class TrayAppContext : ApplicationContext
     private readonly Settings _settings;
     private readonly NotifyIcon _icon;
     private readonly PollWorker _worker;
+    private readonly NewsWorker _news;
     private readonly SynchronizationContext _uiSync;
     private LauncherWindow? _launcherWindow;
 
@@ -27,7 +28,7 @@ internal sealed class TrayAppContext : ApplicationContext
 
     // Tracks the intent of the most recent balloon so a click can be
     // routed to the right action. Reset to None after each click.
-    private enum BalloonKind { None, Update, Info }
+    private enum BalloonKind { None, Update, Info, News }
     private BalloonKind _lastBalloonKind = BalloonKind.None;
 
     public TrayAppContext(Settings settings, bool showWindow, EventWaitHandle showSignal)
@@ -67,6 +68,9 @@ internal sealed class TrayAppContext : ApplicationContext
             onTooltip: OnTooltipFromWorker);
         _worker.Start();
         UpdateLog.Line("STARTUP", "TrayAppContext ctor: PollWorker started");
+
+        _news = new NewsWorker(_settings, OnNewsFromWorker);
+        _news.Start();
 
         // Fire-and-forget: log manifest contents AND check whether we
         // should prompt the user to self-update.
@@ -184,6 +188,10 @@ internal sealed class TrayAppContext : ApplicationContext
             case BalloonKind.Update:
                 _ = TriggerSelfUpdateAsync();
                 break;
+            case BalloonKind.News:
+                ShowLauncher();
+                _ = _launcherWindow?.RefreshNewsAsync();
+                break;
             default:
                 // Player-activity balloon or an Info balloon — legacy
                 // behavior was to open the portal.
@@ -216,6 +224,7 @@ internal sealed class TrayAppContext : ApplicationContext
     {
         _uiSync.Post(_ =>
         {
+            _lastBalloonKind = BalloonKind.None;
             _icon.BalloonTipTitle = "Players online";
             _icon.BalloonTipText  = Truncate(
                 string.IsNullOrEmpty(game.Nicknames)
@@ -231,6 +240,7 @@ internal sealed class TrayAppContext : ApplicationContext
     {
         _uiSync.Post(_ =>
         {
+            _lastBalloonKind = BalloonKind.None;
             _icon.BalloonTipTitle = "Currently playing";
             _icon.BalloonTipText  = active.Count == 0
                 ? "No one is currently playing."
@@ -242,6 +252,22 @@ internal sealed class TrayAppContext : ApplicationContext
                     MaxBalloonTextLen);
             _icon.BalloonTipIcon = ToolTipIcon.Info;
             _icon.ShowBalloonTip(10_000);
+        }, null);
+    }
+
+    private void OnNewsFromWorker(PostedNews newest, int count)
+    {
+        _uiSync.Post(_ =>
+        {
+            var more = count > 1 ? $"\n(and {count - 1} more)" : "";
+            _lastBalloonKind = BalloonKind.News;
+            _icon.BalloonTipTitle = Truncate(newest.Item.Title, 60);
+            // Windows shows nothing for an empty text
+            _icon.BalloonTipText  = Truncate(
+                string.IsNullOrWhiteSpace(newest.Item.Body) ? "Click to read the news." : newest.Item.Body,
+                MaxBalloonTextLen - more.Length) + more;
+            _icon.BalloonTipIcon  = ToolTipIcon.Info;
+            _icon.ShowBalloonTip(15_000);
         }, null);
     }
 
@@ -293,6 +319,7 @@ internal sealed class TrayAppContext : ApplicationContext
         _showWait?.Unregister(null);
         _icon.Visible = false;
         _worker.Stop();
+        _news.Dispose();
         _launcherWindow?.Close();
         _icon.Dispose();
         base.ExitThreadCore();

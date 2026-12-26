@@ -18,10 +18,9 @@ internal sealed record Product(
     long     SizeBytes,
     DateTime UpdatedAt);
 
-// A single event on the news feed. Kept named "NewsItem" for continuity;
-// semantically these are events now, not general news. PostedAt is the
-// event's START time in UTC (format: "yyyy-MM-dd HH:mm:ss"); Game is a
-// ManifestId identifying which product the event is for.
+// A single item on the news feed. PostedAt is when it was published, in UTC
+// (format: "yyyy-MM-dd HH:mm:ss"); Game is the ManifestId of the product it
+// is about, or null for news about no game in particular. See NewsFeed.cs.
 internal sealed record NewsItem(
     string  PostedAt,
     string  Title,
