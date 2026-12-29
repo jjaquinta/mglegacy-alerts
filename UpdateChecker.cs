@@ -22,7 +22,7 @@ internal static class UpdateChecker
             }
 
             UpdateLog.Line("UPDATE",
-                $"OK — {manifest.Products.Count} product(s), {manifest.News.Count} news item(s)");
+                $"OK — {manifest.Products.Count} product(s)");
 
             foreach (var (id, p) in manifest.Products
                 .OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase))
@@ -32,10 +32,6 @@ internal static class UpdateChecker
                     $"updated {p.UpdatedAt:yyyy-MM-dd}   sha256={ShaPrefix(p.Sha256)}");
             }
 
-            foreach (var n in manifest.News)
-            {
-                UpdateLog.Line("UPDATE", $"  NEWS {n.PostedAt}: {n.Title}");
-            }
         }
         catch (Exception ex)
         {

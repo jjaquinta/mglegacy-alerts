@@ -49,6 +49,7 @@ public partial class LauncherWindow : Window
         GamesEmpty.Visibility = Visibility.Collapsed;
         NewsEmpty.Visibility  = Visibility.Collapsed;
 
+        _ = RefreshNewsAsync();
         try
         {
             using var client = new ManifestClient(_settings.ManifestUrl);
@@ -60,7 +61,6 @@ public partial class LauncherWindow : Window
             }
 
             RenderTiles(_manifest);
-            RenderNews(_manifest);
             StatusText.Text = $"Ready · {_manifest.Products.Count} product(s) in manifest";
         }
         catch (Exception ex)
@@ -69,19 +69,21 @@ public partial class LauncherWindow : Window
         }
     }
 
-    // Fetches the feed again for a window that was already open, leaving the
-    // tiles (one may be installing) alone.
+    // Fetches the news on its own, leaving the tiles (one may be installing)
+    // alone: when the window opens, and again when a news notification is
+    // clicked with the window already open.
     internal async Task RefreshNewsAsync()
     {
         try
         {
-            using var client = new ManifestClient(_settings.ManifestUrl);
-            var manifest = await client.FetchAsync();
-            if (manifest != null) RenderNews(manifest);
+            RenderNews(await NewsFeed.FetchAsync(_settings.NewsUrl));
         }
         catch (Exception ex)
         {
-            StatusText.Text = $"Fetch failed: {ex.Message}";
+            UpdateLog.Line("NEWS", $"Fetch failed: {ex.GetType().Name}: {ex.Message}");
+            if (NewsList.ItemsSource != null) return;   // keep what is shown
+            NewsEmpty.Text = "Couldn't load the news.";
+            NewsEmpty.Visibility = Visibility.Visible;
         }
     }
 
@@ -109,28 +111,22 @@ public partial class LauncherWindow : Window
         GamesEmpty.Visibility = _tiles.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    // Renders the News column: published items about the games enabled in
-    // Settings, or about no game in particular, newest first (NewsFeed).
-    private void RenderNews(Manifest manifest)
+    // Renders the News column: the last items about all games, newest first,
+    // as the script gives them.
+    private void RenderNews(List<NewsItem> items)
     {
-        var gameIds = _settings.Games
-            .Where(g => g.Enabled && !string.IsNullOrEmpty(g.ManifestId))
-            .Select(g => g.ManifestId!);
         var nowUtc = DateTime.UtcNow;
-
-        var visible = NewsFeed.Published(manifest, gameIds, nowUtc)
-            .Take(NewsFeed.MaxShown)
+        NewsList.ItemsSource = items
             .Select(x => new NewsVm
             {
-                Title    = x.Item.Title,
-                Body     = x.Item.Body,
+                Title    = x.Title,
+                Body     = x.Body,
                 When     = NewsFeed.FormatWhen(x.Utc, nowUtc),
-                GameName = DisplayNameFor(x.Item.Game),
+                GameName = DisplayNameFor(x.Game),
             })
             .ToList();
-
-        NewsList.ItemsSource = visible;
-        NewsEmpty.Visibility = visible.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        NewsEmpty.Text = "No news yet.";
+        NewsEmpty.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private string DisplayNameFor(string? manifestId)

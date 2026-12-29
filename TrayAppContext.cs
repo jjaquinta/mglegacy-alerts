@@ -255,16 +255,16 @@ internal sealed class TrayAppContext : ApplicationContext
         }, null);
     }
 
-    private void OnNewsFromWorker(PostedNews newest, int count)
+    private void OnNewsFromWorker(NewsItem newest, int count)
     {
         _uiSync.Post(_ =>
         {
             var more = count > 1 ? $"\n(and {count - 1} more)" : "";
             _lastBalloonKind = BalloonKind.News;
-            _icon.BalloonTipTitle = Truncate(newest.Item.Title, 60);
+            _icon.BalloonTipTitle = Truncate(newest.Title, 60);
             // Windows shows nothing for an empty text
             _icon.BalloonTipText  = Truncate(
-                string.IsNullOrWhiteSpace(newest.Item.Body) ? "Click to read the news." : newest.Item.Body,
+                string.IsNullOrWhiteSpace(newest.Body) ? "Click to read the news." : newest.Body,
                 MaxBalloonTextLen - more.Length) + more;
             _icon.BalloonTipIcon  = ToolTipIcon.Info;
             _icon.ShowBalloonTip(15_000);

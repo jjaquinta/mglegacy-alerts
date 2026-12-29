@@ -1,6 +1,6 @@
 // NewsWorker.cs
 //
-// Fetches the manifest once an hour while the launcher sits in the tray and
+// Fetches the news once an hour while the launcher sits in the tray and
 // announces news published since the last look, one notification at most.
 // Only news about a game that is installed here, or about no game in
 // particular: the window's News column has the rest.
@@ -13,10 +13,10 @@ internal sealed class NewsWorker : IDisposable
     private static readonly TimeSpan Interval   = TimeSpan.FromHours(1);
 
     private readonly Settings                    _settings;
-    private readonly Action<PostedNews, int>     _onNews;   // the newest, and how many are new
+    private readonly Action<NewsItem, int>       _onNews;   // the newest, and how many are new
     private readonly CancellationTokenSource     _cts = new();
 
-    public NewsWorker(Settings settings, Action<PostedNews, int> onNews)
+    public NewsWorker(Settings settings, Action<NewsItem, int> onNews)
     {
         _settings = settings;
         _onNews   = onNews;
@@ -47,13 +47,11 @@ internal sealed class NewsWorker : IDisposable
     {
         try
         {
-            using var client = new ManifestClient(_settings.ManifestUrl);
-            var manifest = await client.FetchAsync(ct);
-            if (manifest == null) return;
+            var items = await NewsFeed.FetchAsync(_settings.NewsUrl, ct);
 
             var since = _settings.LastNewsUtc;
             var now   = DateTime.UtcNow;
-            var fresh = NewSince(manifest, InstallState.LoadOrCreate().Products.Keys, since, now);
+            var fresh = NewSince(items, InstallState.LoadOrCreate().Products.Keys, since);
 
             if (since == null || fresh.Count > 0)
             {
@@ -69,9 +67,12 @@ internal sealed class NewsWorker : IDisposable
     }
 
     // Nothing on the first look (since == null): the backlog isn't news.
-    internal static List<PostedNews> NewSince(
-        Manifest manifest, IEnumerable<string> installedIds, DateTime? since, DateTime nowUtc) =>
-        since == null
-            ? new List<PostedNews>()
-            : NewsFeed.Published(manifest, installedIds, nowUtc).Where(x => x.Utc > since).ToList();
+    internal static List<NewsItem> NewSince(
+        IEnumerable<NewsItem> items, IEnumerable<string> installedIds, DateTime? since)
+    {
+        var ids = installedIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return since == null
+            ? new List<NewsItem>()
+            : items.Where(x => x.Utc > since && (string.IsNullOrEmpty(x.Game) || ids.Contains(x.Game))).ToList();
+    }
 }

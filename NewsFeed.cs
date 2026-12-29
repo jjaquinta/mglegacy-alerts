@@ -1,23 +1,30 @@
 // NewsFeed.cs
 //
-// Which items of the manifest's news feed to show, and how. Used by the
-// launcher window's News column and the tray's "news" notification.
+// The news of all our games: fetched from /pc/news.php (1.4; before that it
+// was a list in the manifest), and how to show it. Used by the launcher
+// window's News column and the tray's "news" notification.
 //
-// The feed (pc/news.json on the server) held upcoming events until 1.3;
-// nobody ever posted one. An item's posted_at is now when it was published
-// (UTC). One dated in the future is held back until then.
+// The script gives the last ten published items, newest first. unid is an
+// item's id in the server's news table; posted_at is when it was published
+// (UTC); game is the ManifestId of the product it is about, or null for news
+// about no game in particular.
 
 using System.Globalization;
+using System.Net.Http;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace MartianGamesAlerts;
 
-internal sealed record PostedNews(NewsItem Item, DateTime Utc);
+internal sealed record NewsItem(
+    int     Unid,
+    string  Title,
+    string  Body,
+    string? Game,
+    DateTime Utc);
 
 internal static class NewsFeed
 {
-    // The window shows this many, newest first.
-    public const int MaxShown = 20;
-
     private static readonly string[] TimeFormats =
     {
         "yyyy-MM-dd HH:mm:ss",
@@ -26,19 +33,37 @@ internal static class NewsFeed
         "yyyy-MM-ddTHH:mm:ssZ",
     };
 
-    // Published items about the given games (ManifestIds, matched without
-    // regard to case) or about no game in particular, newest first.
-    public static List<PostedNews> Published(
-        Manifest manifest, IEnumerable<string> gameIds, DateTime nowUtc)
+    public static async Task<List<NewsItem>> FetchAsync(string url, CancellationToken ct = default)
     {
-        var ids = gameIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return manifest.News
-            .Select(n => (Item: n, Utc: TryParseUtc(n.PostedAt)))
-            .Where(x => x.Utc.HasValue && x.Utc.Value <= nowUtc)
-            .Where(x => string.IsNullOrEmpty(x.Item.Game) || ids.Contains(x.Item.Game))
-            .Select(x => new PostedNews(x.Item, x.Utc!.Value))
-            .OrderByDescending(x => x.Utc)
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+        http.DefaultRequestHeaders.UserAgent.ParseAdd("MartianGamesAlerts/1.0");
+        return Parse(await http.GetStringAsync(url, ct).ConfigureAwait(false));
+    }
+
+    internal static List<NewsItem> Parse(string json)
+    {
+        var items = JsonSerializer.Deserialize<RawFeed>(json)?.Items
+            ?? throw new JsonException("no items in the news");
+        return items
+            .Where(n => n != null && !string.IsNullOrEmpty(n.Title))
+            .Select(n => (Raw: n!, Utc: TryParseUtc(n!.PostedAt ?? "")))
+            .Where(x => x.Utc.HasValue)
+            .Select(x => new NewsItem(x.Raw.Unid, x.Raw.Title!, x.Raw.Body ?? "", x.Raw.Game, x.Utc!.Value))
             .ToList();
+    }
+
+    private sealed class RawFeed
+    {
+        [JsonPropertyName("items")] public List<RawNews?>? Items { get; set; }
+    }
+
+    private sealed class RawNews
+    {
+        [JsonPropertyName("unid")]      public int     Unid     { get; set; }
+        [JsonPropertyName("posted_at")] public string? PostedAt { get; set; }
+        [JsonPropertyName("title")]     public string? Title    { get; set; }
+        [JsonPropertyName("body")]      public string? Body     { get; set; }
+        [JsonPropertyName("game")]      public string? Game     { get; set; }
     }
 
     public static DateTime? TryParseUtc(string s)

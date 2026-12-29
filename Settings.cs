@@ -18,6 +18,7 @@ internal sealed class Settings
     public string ApiBaseUrl  { get; set; } = "https://martiangames.com";
     public string PortalUrl   { get; set; } = "https://martiangames.com/portal";
     public string ManifestUrl { get; set; } = "https://martiangames.com/pc/manifest.json";
+    public string NewsUrl     { get; set; } = "https://martiangames.com/pc/news.php";
 
     // Empty means "use the platform default" — see GetInstallRoot().
     public string InstallRoot { get; set; } = "";
